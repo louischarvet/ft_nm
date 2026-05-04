@@ -1,0 +1,141 @@
+Ouverture du binaire: recherche des symboles, comparaison avec la commande nm
+nm: différents types
+
+	nm est une fonction standard Linux/Unix pour lister les symboles d'un fichier
+binaire, exécutable. Qu'est-ce qu'un symbole ?
+	Un symbole est une entité nommée dans un binaire: fonction, variable
+globale, section.
+	Pour quelles raisons n'y a-t-il que les variables static et global ?
+	- Définition au niveau du fichier: leur adresse doit etre connue a l'avance
+	- Durée de vie = celle du programme: mémoire allouée au chargement du programme
+et non sur la Stack (comme les variables locales)
+	- Allouées dans la section .data (initialisées -> d/D -> .data;
+non initialisées - > b/B -> .bss ; const -> r/R -> read only data):
+sections specifiques du binaire
+
+	Les symboles sont utilisés par le linker (ld) (+ chargeur dynamique ld.so)
+et sont des références entre fichiers objet et bibliothèques.
+
+Les sections ou segments de données:
+	- data. Mémoire allouée au chargement du programme, reste valide jusqu'à la
+fin de l'exécution. Valeurs initiales directement stockées dans le binaire.
+Section mappée en lecture-écriture.
+	- BSS: Block Started by Symbol. Mémoire allouée au chargement du programme,
+initialisée à zero. Cette section n'occupe pas d'espace dans le binaire (contrairement
+à data) ; le binaire ne stocke que la taille des variables, pas leur valeur (0)
+mappé en lecture/ecriture
+	- .rodata: read-only data. Les const vont ici.
+
+Les ELF ?
+
+///////////////////////**********/ Mistral sur le mappage des sections en mémoire
+
+Lors du chargement du programme, le système d'exploitation (via le chargeur dynamique, ld.so sous Linux) :
+
+Lit le binaire (fichier ELF sous Linux) et identifie les sections .data, .bss, .rodata, etc.
+Alloue de la mémoire virtuelle pour ces sections :
+
+Les sections .data et .rodata sont chargées depuis le binaire vers la RAM (mémoire physique ou virtuelle).
+La section .bss est allouée en mémoire (avec une taille définie par le binaire) et initialisée à zéro par le noyau.
+
+Mappe ces sections dans l'espace d'adressage virtuel du processus :
+
+.data et .bss sont généralement placées juste après le code exécutable (section .text).
+.rodata est souvent placée dans une zone en lecture seule (pour éviter les modifications accidentelles).
+
+En mémoire apres chargement:
+Adresses croissantes :
++---------------------+
+| .text (code)        |  // Fonctions (main, printf, etc.)
++---------------------+
+| .rodata             |  // Variables const globales
++---------------------+
+| .data               |  // g_test, s_local
++---------------------+
+| .bss                |  // g_uninit, s_uninit
++---------------------+
+| Heap (vide au début)|  // malloc/calloc/new
++---------------------+
+| ...                 |
++---------------------+
+| Stack               |  // local, arguments de fonctions, adresses de retour
++---------------------+
+
+Même si une variable statique est déclarée à l'intérieur d'une fonction, elle est allouée dans .data ou .bss (et non sur la stack) :
+La variable counter doit conserver sa valeur entre les appels de foo. Si elle était sur la stack, elle serait réinitialisée à chaque appel.
+
+| Type de variable | Zone mémoire | Section du binaire | Allocation | Durée de vie |
+| --- | --- | --- | --- | --- |
+| Globale initialisée | .data | .data | Statique | Programme entier |
+| Globale non initialisée | .bss | .bss | Statique | Programme entier |
+| Statique locale initialisée | .data | .data | Statique | Programme entier |
+| Statique locale non initialisée | .bss | .bss | Statique | Programme entier |
+| Locale | Stack | - | Automatique | Appel de fonction |
+| Dynamique (malloc) | Heap | - | Dynamique | Contrôlée par free |
+| const globale | .rodata | .rodata | Statique | Programme entier |
+
+
+
+Différence entre mémoire statique et dynamique
+
+
+  
+    
+      Mémoire statique (.data/.bss)
+      Mémoire dynamique (Heap)
+    
+  
+  
+    
+      Taille fixe (connue à la compilation)
+      Taille variable (allouée à l'exécution)
+    
+    
+      Allouée au chargement du programme
+      Allouée via malloc/calloc
+    
+    
+      Désallouée à la fin du programme
+      Désallouée via free
+    
+    
+      Accès direct (adresse connue)
+      Accès via pointeur
+    
+    
+      Exemples : globales, statiques
+      Exemples : int *ptr = malloc(sizeof(int));
+    
+  
+
+Pourquoi cette distinction est-elle importante ?
+
+
+Performance :
+
+L'accès aux variables globales/statiques est plus rapide que l'accès à la heap (pas besoin de déreferencer un pointeur).
+
+Exemple : g_test est accédée directement via son adresse, tandis que *ptr (heap) nécessite un accès mémoire supplémentaire.
+
+
+Sécurité :
+
+Les variables globales/statiques peuvent être plus vulnérables aux attaques (ex: buffer overflow dans une globale peut corrompre d'autres données).
+
+La heap est gérée par des allocateurs (comme ptmalloc sous Linux) qui incluent des mécanismes de protection (ex: canaries, ASLR).
+
+
+Portabilité :
+
+Les adresses des variables globales/statiques sont fixes dans le binaire, ce qui peut poser problème si le programme est chargé à une adresse différente (d'où l'utilisation de PIE - Position Independent Executable pour les binaires modernes).
+
+
+
+Résumé final
+
+Les variables globales et statiques sont allouées dans les sections .data (initialisées) ou .bss (non initialisées) du binaire.
+Ces sections sont mappées en mémoire virtuelle par le système d'exploitation lors du chargement du programme.
+Leur mémoire est allouée statiquement (au chargement) et non sur la stack ou la heap.
+La stack est réservée aux variables locales et aux appels de fonctions.
+La heap est réservée à l'allocation dynamique (malloc, free).
+Le linker doit réserver un espace pour .data/.bss car ces variables ont une adresse fixe (ou relative) connue à la compilation, contrairement aux variables locales (stack) ou dynamiques (heap).
